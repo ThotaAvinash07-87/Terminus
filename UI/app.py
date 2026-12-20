@@ -366,6 +366,25 @@ class TerminusEngineBridge:
             self._record_history(line, out)
             return out
 
+        # Global Engineering Calculators (accessible across all modes)
+        if first == "calc":
+            out = self._cmd_kicad_calc(tokens[1:])
+            self._record_history(line, out)
+            return out
+
+        # Global Closed-Loop Test Runner
+        if first in ("test", "tests", "selftest"):
+            out = self._cmd_run_tests(tokens[1:])
+            self._record_history(line, out)
+            return out
+
+        # Global System Diagnostics & Environment Health Doctor
+        if first in ("doctor", "sysdoctor", "syscheck", "diagnose_system"):
+            from CORE.system_doctor import SystemDoctor
+            out = SystemDoctor.format_diagnostic_card()
+            self._record_history(line, "System health diagnostics OK.")
+            return out
+
         # Route to mode-specific handler
         if self.mode == "CIRCUIT":
             out = self._handle_circuit(line, tokens)
@@ -384,6 +403,35 @@ class TerminusEngineBridge:
 
         self._record_history(line, out)
         return out
+
+    def _cmd_run_tests(self, args: List[str]) -> str:
+        """Executes automated closed-loop test suite from within the workspace."""
+        try:
+            from tests.run_tests import run_subsystem_tests, format_test_report
+            sub = args[0].lower() if args else None
+            if sub in ("circuit", "ltspice", "spice"):
+                selected = ["circuit"]
+            elif sub in ("kicad", "pcb", "eda"):
+                selected = ["kicad"]
+            elif sub in ("dynamic", "simulink"):
+                selected = ["dynamic"]
+            elif sub in ("numerical", "matlab", "dsp"):
+                selected = ["numerical"]
+            elif sub in ("embedded", "arduino", "mcu"):
+                selected = ["embedded"]
+            elif sub in ("core", "ipc", "canvas"):
+                selected = ["core"]
+            elif sub in ("integration", "edge"):
+                selected = ["integration"]
+            elif sub in ("all", "full") or not sub:
+                selected = None
+            else:
+                return f"[yellow]Unknown subsystem '{sub}'. Choose: circuit, kicad, dynamic, numerical, embedded, core, integration, or all.[/yellow]"
+
+            all_passed, summary = run_subsystem_tests(selected)
+            return format_test_report(summary, title=f"Terminus In-Workspace Test Report ({(sub or 'ALL').upper()})")
+        except Exception as e:
+            return f"[bold red]Error running test suite:[/bold red] {e}"
 
     def _record_history(self, cmd: str, result: str):
         """Records command and summary into scrolling history log."""
@@ -1305,16 +1353,29 @@ class TerminusEngineBridge:
     def _cmd_circuit_probe(self, trace_name: str) -> str:
         """Probes a specific node voltage or branch current from the last simulation."""
         if not self.last_circuit_sim:
-            raise ValueError("No simulation results available. Run a simulation first (e.g. 'run .tran 1u 10m').")
+            raise ValueError("No simulation results available. Run a simulation first (e.g. 'run .tran 1u 10m' or 'run op').")
 
-        norm = trace_name if trace_name.startswith("V(") or trace_name.startswith("I(") else f"V({trace_name})"
+        raw_name = trace_name.strip()
+        norm = raw_name if raw_name.startswith("V(") or raw_name.startswith("I(") else f"V({raw_name})"
         wf = self.last_circuit_sim.get_waveform(norm)
+        
+        # Try finding case-insensitive or raw variations if not directly found
+        if not wf:
+            for k, w in self.last_circuit_sim.waveforms.items():
+                if k.lower() in (norm.lower(), f"v({raw_name.lower()})", raw_name.lower()):
+                    wf = w
+                    norm = k
+                    break
+
         if not wf:
             # Check operating point dictionary
             if norm in self.last_circuit_sim.op_results:
                 return f"[bold cyan]Probe {norm}:[/bold cyan] [bold green]{self.last_circuit_sim.op_results[norm]:.6g} V[/bold green]"
+            for k, v in self.last_circuit_sim.op_results.items():
+                if k.lower() in (norm.lower(), f"v({raw_name.lower()})", raw_name.lower()):
+                    return f"[bold cyan]Probe {k}:[/bold cyan] [bold green]{v:.6g} V[/bold green]"
             avail = list(self.last_circuit_sim.waveforms.keys()) + list(self.last_circuit_sim.op_results.keys())
-            raise KeyError(f"Trace '{norm}' not found. Available traces: {', '.join(avail)}")
+            raise KeyError(f"Trace '{raw_name}' not found. Available traces: {', '.join(avail) if avail else 'None'}")
 
         plot_str = AsciiPlotter.plot(wf.x, wf.y, title=f"Probe: {norm}", x_label=self.last_circuit_sim.x_label, y_label=wf.y_unit)
         stats = (
@@ -1326,7 +1387,7 @@ class TerminusEngineBridge:
     def _run_circuit_simulation(self, spec: str) -> str:
         parts = spec.split()
         if not parts:
-            raise ValueError("No simulation specified. Example: 'run .ac dec 10 1Hz 100kHz'")
+            raise ValueError("No simulation specified. Example: 'run .ac dec 10 1Hz 100kHz' or 'run op'")
 
         self.circuit_solver = MNASolver(self.circuit_netlist)
 
@@ -1336,6 +1397,9 @@ class TerminusEngineBridge:
         )
 
         sim_cmd = parts[0].lower()
+        if not sim_cmd.startswith("."):
+            sim_cmd = "." + sim_cmd
+
         if sim_cmd == ".op":
             res = self.circuit_solver.solve_op()
             self.last_circuit_sim = res
@@ -1367,6 +1431,9 @@ class TerminusEngineBridge:
                 pts = int(parts[2])
                 f_start = parse_eng_unit(parts[3])
                 f_stop = parse_eng_unit(parts[4])
+            elif len(parts) >= 3:
+                f_start = parse_eng_unit(parts[1])
+                f_stop = parse_eng_unit(parts[2])
 
             res = self.circuit_solver.solve_ac(sweep_type, pts, f_start, f_stop)
             self.last_circuit_sim = res
@@ -1388,11 +1455,24 @@ class TerminusEngineBridge:
             return f"{topo_diagram}\n\n{res.summary()}\n\n{bode_str}"
 
         elif sim_cmd == ".tran":
-            if len(parts) < 3:
-                raise ValueError("Usage: run .tran <t_step> <t_stop> [t_start]")
-            dt = parse_eng_unit(parts[1])
-            t_stop = parse_eng_unit(parts[2])
-            t_start = parse_eng_unit(parts[3]) if len(parts) > 3 else 0.0
+            if len(parts) < 2:
+                raise ValueError("Usage: run .tran <t_step> <t_stop> [t_start] OR run .tran <t_start> <t_stop> <t_step>")
+            
+            vals = [parse_eng_unit(p) for p in parts[1:]]
+            if len(vals) == 1:
+                t_stop = vals[0]
+                dt = t_stop / 1000.0
+                t_start = 0.0
+            elif len(vals) == 2:
+                # If first is smaller than second, (dt, t_stop)
+                dt, t_stop = vals[0], vals[1]
+                t_start = 0.0
+            else:
+                # Check if given as (start, stop, step) or (step, stop, start)
+                if vals[0] == 0.0 or (vals[0] < vals[1] and vals[2] < (vals[1] - vals[0])):
+                    t_start, t_stop, dt = vals[0], vals[1], vals[2]
+                else:
+                    dt, t_stop, t_start = vals[0], vals[1], vals[2]
 
             res = self.circuit_solver.solve_tran(dt, t_stop, t_start)
             self.last_circuit_sim = res
@@ -1964,9 +2044,22 @@ class TerminusEngineBridge:
 
         # 16. Run / Simulate: sim [stop_time] [dt] [solver]
         if first in ("sim", "simulate", "run"):
-            t_stop = parse_eng_unit(tokens[1]) if len(tokens) > 1 else self.dynamic_diagram.t_stop
-            dt = parse_eng_unit(tokens[2]) if len(tokens) > 2 else self.dynamic_diagram.dt
-            solver = tokens[3].lower() if len(tokens) > 3 else self.dynamic_diagram.solver
+            known_solvers = {"rk4", "euler", "heun", "ode45", "ode23", "dormand_prince"}
+            solver = self.dynamic_diagram.solver
+            num_args = []
+            for tok in tokens[1:]:
+                tok_l = tok.lower().strip()
+                if tok_l in known_solvers:
+                    solver = tok_l
+                else:
+                    try:
+                        v = parse_eng_unit(tok_l)
+                        num_args.append(v)
+                    except Exception:
+                        pass
+
+            t_stop = num_args[0] if len(num_args) > 0 else self.dynamic_diagram.t_stop
+            dt = num_args[1] if len(num_args) > 1 else self.dynamic_diagram.dt
 
             # Pre-flight diagnostic verification
             report = ModelDiagnosticChecker.run_diagnostics(self.dynamic_diagram)
@@ -2914,17 +3007,39 @@ class TerminusEngineBridge:
             self.kicad_proj.pcb.place_component(ref, x, y, rotation_deg=rot, footprint=fp_name)
             return f"[green]Placed on PCB:[/green] [bold]{ref}[/bold] at ({x:.1f}, {y:.1f}) mm, rot={rot:.0f}°"
 
-        # 9. PCB Routing (e.g. route VCC, autoroute)
+        # 9. PCB Routing (e.g. route F.Cu 10 10 25 10 0.25, route VCC, autoroute)
         if first in ("route", "autoroute"):
-            if first == "autoroute" or (len(tokens) > 1 and tokens[1].lower() == "all"):
-                ok, cnt = self.kicad_proj.pcb.autoroute_all_nets()
+            if first == "autoroute" or (len(tokens) > 1 and tokens[1].lower() in ("all", "auto")):
+                ok, cnt = self.kicad_proj.pcb.autoroute_all_nets(self.kicad_proj.schematic)
                 return f"[green]Auto-routed {cnt} copper tracks across all nets.[/green]"
-            elif len(tokens) >= 2:
+
+            # Check if coordinate route: route [layer] <x1> <y1> <x2> <y2> [width] [net]
+            rem = list(tokens[1:])
+            layer = "F.Cu"
+            if rem and rem[0].upper() in ("F.CU", "B.CU", "TOP", "BOTTOM", "RED", "BLUE"):
+                l_tok = rem.pop(0).upper()
+                layer = "B.Cu" if l_tok in ("B.CU", "BOTTOM", "BLUE") else "F.Cu"
+
+            # Check if next 4 args are numeric coordinates
+            if len(rem) >= 4:
+                try:
+                    x1 = float(rem[0].lower().replace("mm", ""))
+                    y1 = float(rem[1].lower().replace("mm", ""))
+                    x2 = float(rem[2].lower().replace("mm", ""))
+                    y2 = float(rem[3].lower().replace("mm", ""))
+                    w = float(rem[4].lower().replace("mm", "")) if len(rem) > 4 and not rem[4].isalpha() else 0.254
+                    net = rem[5] if len(rem) > 5 else (rem[4] if len(rem) > 4 and rem[4].isalpha() else "Net")
+                    self.kicad_proj.pcb.add_track(net=net, x1=x1, y1=y1, x2=x2, y2=y2, layer=layer, width_mm=w)
+                    return f"[green]Routed {layer} track:[/green] ({x1}, {y1}) ──► ({x2}, {y2}) mm [dim](width: {w}mm, net: {net})[/dim]"
+                except ValueError:
+                    pass
+
+            if len(tokens) >= 2:
                 net_name = tokens[1]
                 ok, msg = self.kicad_proj.pcb.route_net(net_name)
                 return f"[green]{msg}[/green]"
             else:
-                ok, cnt = self.kicad_proj.pcb.autoroute_all_nets()
+                ok, cnt = self.kicad_proj.pcb.autoroute_all_nets(self.kicad_proj.schematic)
                 return f"[green]Auto-routed {cnt} copper tracks.[/green]"
 
         # 10. PCB 2D Board Canvas View
@@ -3138,13 +3253,31 @@ class TerminusEngineBridge:
             )
 
         tool = args[0].lower()
+        def _parse_dim(val: Any, default: float) -> float:
+            if val is None or val == "":
+                return default
+            s = str(val).strip().lower()
+            if s.endswith("mm"):
+                try: return float(s[:-2].strip())
+                except ValueError: pass
+            elif s.endswith("mil"):
+                try: return float(s[:-3].strip()) * 0.0254
+                except ValueError: pass
+            elif s.endswith("oz"):
+                try: return float(s[:-2].strip())
+                except ValueError: pass
+            try:
+                return float(s)
+            except ValueError:
+                return parse_eng_unit(val)
+
         if tool in ("track", "trace", "width"):
             if len(args) < 2:
                 raise ValueError("Usage: calc track <current_A> [temp_rise_C] [copper_oz] [length_mm]")
-            i = parse_eng_unit(args[1])
-            dt = parse_eng_unit(args[2]) if len(args) > 2 else 10.0
-            oz = parse_eng_unit(args[3]) if len(args) > 3 else 1.0
-            l = parse_eng_unit(args[4]) if len(args) > 4 else 50.0
+            i = _parse_dim(args[1], 1.0)
+            dt = _parse_dim(args[2] if len(args) > 2 else None, 10.0)
+            oz = _parse_dim(args[3] if len(args) > 3 else None, 1.0)
+            l = _parse_dim(args[4] if len(args) > 4 else None, 50.0)
             res = KiCadCalculator.calculate_track_width(i, temp_rise_deg_c=dt, copper_thickness_oz=oz, track_length_mm=l)
             return (
                 f"[bold cyan]=== IPC-2152 / IPC-2221 PCB Track Width Calculator ===[/bold cyan]\n"
@@ -3157,9 +3290,9 @@ class TerminusEngineBridge:
             )
 
         elif tool == "via":
-            drill = parse_eng_unit(args[1]) if len(args) > 1 else 0.3
-            pad = parse_eng_unit(args[2]) if len(args) > 2 else 0.6
-            thick = parse_eng_unit(args[3]) if len(args) > 3 else 1.6
+            drill = _parse_dim(args[1] if len(args) > 1 else None, 0.3)
+            pad = _parse_dim(args[2] if len(args) > 2 else None, 0.6)
+            thick = _parse_dim(args[3] if len(args) > 3 else None, 1.6)
             res = KiCadCalculator.calculate_via_parasitics(drill_dia_mm=drill, pad_dia_mm=pad, pcb_thickness_mm=thick)
             return (
                 f"[bold cyan]=== PCB Via Parasitics & Ampacity Calculator ===[/bold cyan]\n"
@@ -3173,9 +3306,9 @@ class TerminusEngineBridge:
         elif tool in ("microstrip", "rf", "transmission"):
             if len(args) < 3:
                 raise ValueError("Usage: calc microstrip <width_mm> <height_mm> [Er]")
-            w = parse_eng_unit(args[1])
-            h = parse_eng_unit(args[2])
-            er = parse_eng_unit(args[3]) if len(args) > 3 else 4.5
+            w = _parse_dim(args[1], 1.5)
+            h = _parse_dim(args[2], 0.8)
+            er = _parse_dim(args[3] if len(args) > 3 else None, 4.5)
             res = KiCadCalculator.calculate_microstrip(w, h, substrate_er=er)
             return (
                 f"[bold cyan]=== RF Microstrip Transmission Line Calculator ===[/bold cyan]\n"

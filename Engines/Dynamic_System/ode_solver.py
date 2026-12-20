@@ -169,8 +169,8 @@ class DynamicSystemSimulator:
         t = t_start
         dt = initial_dt
         tol = self.diagram.tolerance
-        min_dt = 1e-8
-        max_dt = initial_dt * 10.0
+        min_dt = max(1e-6, initial_dt * 0.01)
+        max_dt = max(0.1, min((t_end - t_start) / 10.0, initial_dt * 100.0))
 
         while t < t_end:
             if t + dt > t_end:
@@ -213,7 +213,7 @@ class DynamicSystemSimulator:
                 self.current_time = t
 
                 # Predict next step size
-                factor = min(2.0, max(0.2, 0.9 * (1.0 / max(error, 1e-10)) ** 0.2))
+                factor = min(5.0, max(0.2, 0.9 * (1.0 / max(error, 1e-10)) ** 0.2))
                 dt = min(max_dt, max(min_dt, dt * factor))
             else:
                 # Reject step: reduce step size

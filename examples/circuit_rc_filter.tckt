@@ -1,0 +1,7 @@
+* TerminusECE RC Low-Pass Filter
+* Cutoff frequency fc = 1 / (2 * pi * R * C) ~= 159.15 Hz
+V1 in 0 AC 1.0
+R1 in out 1.0k
+C1 out 0 1.0u
+.ac dec 10 1Hz 100kHz
+.end

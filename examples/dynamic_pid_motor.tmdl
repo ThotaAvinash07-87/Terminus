@@ -1,0 +1,56 @@
+{
+  "model_name": "PID_Motor_Speed_Controller",
+  "description": "TerminusECE Closed-Loop Motor Velocity Control Loop",
+  "settings": {
+    "solver": "rk4",
+    "dt": 0.001,
+    "t_start": 0.0,
+    "t_stop": 5.0,
+    "tolerance": 1e-06
+  },
+  "blocks": {
+    "STEP": {
+      "type": "sources/step",
+      "parameters": {
+        "step_time": 0.5,
+        "amplitude": 50.0,
+        "initial_value": 0.0
+      }
+    },
+    "SUM": {
+      "type": "math/sum",
+      "parameters": {
+        "signs": [1.0, -1.0]
+      }
+    },
+    "PID": {
+      "type": "continuous/pid",
+      "parameters": {
+        "kp": 2.5,
+        "ki": 0.8,
+        "kd": 0.05,
+        "n_filter": 100.0
+      }
+    },
+    "MOTOR": {
+      "type": "continuous/tf",
+      "parameters": {
+        "num": [1.0],
+        "den": [2.0, 1.0]
+      }
+    },
+    "SCOPE": {
+      "type": "sinks/scope",
+      "parameters": {
+        "buffer_size": 10000
+      }
+    }
+  },
+  "connections": [
+    [["STEP", 0], ["SUM", 0]],
+    [["SUM", 0], ["PID", 0]],
+    [["PID", 0], ["MOTOR", 0]],
+    [["MOTOR", 0], ["SUM", 1]],
+    [["MOTOR", 0], ["SCOPE", 0]]
+  ]
+}

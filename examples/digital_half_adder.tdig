@@ -1,0 +1,5 @@
+# TerminusECE Digital Logic Half-Adder
+wire a, b, sum, cout
+gate G1 XOR a b -> sum
+gate G2 AND a b -> cout
+truth (a ^ b)

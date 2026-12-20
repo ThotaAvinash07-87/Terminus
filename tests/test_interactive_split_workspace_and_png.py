@@ -20,6 +20,7 @@ class TestInteractiveSplitWorkspaceAndPNG(unittest.TestCase):
 
     def setUp(self):
         self.bridge = TerminusEngineBridge()
+        self.bridge.figure.clear()
 
     def test_compact_symbol_formatting(self):
         """Validates standard short electrical notations (R, L, C, U:OP-AMP, etc.)."""

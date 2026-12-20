@@ -317,13 +317,32 @@ class CircuitParser:
                     pos_args.append(p)
 
             # Check if positional arguments include explicit nodes
-            # 2-terminal: R, C, L, V, I, D, B (if 3 positional args: node_p, node_n, value OR value, node_p, node_n)
+            # 2-terminal: R, C, L, V, I, D, B
+            # Standard SPICE format: <node_p> <node_n> <value/model>
+            # Terminus compact format: <value> [node_p] [node_n]
             if prefix in ("R", "C", "L", "V", "I", "D", "B") and len(pos_args) == 3:
+                p0, p1, p2 = pos_args[0], pos_args[1], pos_args[2]
+                # If pos_args[0] has an engineering suffix or is a model AND pos_args[1]/pos_args[2] are non-numeric node names
+                is_p0_val = False
+                is_p2_val = False
                 try:
-                    parse_eng_unit(pos_args[0])
-                    val_or_type, node_p, node_n = pos_args[0], pos_args[1], pos_args[2]
+                    parse_eng_unit(p0)
+                    is_p0_val = True
                 except Exception:
-                    node_p, node_n, val_or_type = pos_args[0], pos_args[1], pos_args[2]
+                    pass
+                try:
+                    parse_eng_unit(p2)
+                    is_p2_val = True
+                except Exception:
+                    if circuit_catalog.get_spec(p2.upper()):
+                        is_p2_val = True
+
+                if is_p2_val or not is_p0_val:
+                    # Standard SPICE: node_p, node_n, value
+                    node_p, node_n, val_or_type = p0, p1, p2
+                else:
+                    # Compact: value, node_p, node_n
+                    val_or_type, node_p, node_n = p0, p1, p2
                 comp = cls._create_component_from_spec(name, val_or_type, kwargs)
                 comp.nodes = [node_p, node_n]
             # 3-terminal: Q, J (if 4 positional args: c, b, e, model)
@@ -336,8 +355,37 @@ class CircuitParser:
                 n1, n2, n3, n4, val_or_type = pos_args[0], pos_args[1], pos_args[2], pos_args[3], pos_args[4]
                 comp = cls._create_component_from_spec(name, val_or_type, kwargs)
                 comp.nodes = [n1, n2, n3, n4]
+            elif len(pos_args) == 1:
+                # e.g. add R1 10k -> val = 10k, nodes = ['?', '?']
+                val_or_type = pos_args[0]
+                comp = cls._create_component_from_spec(name, val_or_type, kwargs)
+            elif len(pos_args) == 2:
+                # e.g. add R1 10k 0805 or add R1 1 0
+                p0, p1 = pos_args[0], pos_args[1]
+                is_p0_num = False
+                is_p1_num = False
+                try:
+                    parse_eng_unit(p0)
+                    is_p0_num = True
+                except Exception:
+                    pass
+                try:
+                    parse_eng_unit(p1)
+                    is_p1_num = True
+                except Exception:
+                    pass
+
+                if is_p0_num and is_p1_num and (p0.isdigit() and p1.isdigit()):
+                    # e.g. add R1 1 0 -> nodes 1, 0, default value 1k
+                    comp = cls._create_component_from_spec(name, "1k", kwargs)
+                    comp.nodes = [p0, p1]
+                else:
+                    # e.g. add R1 10k 0805
+                    val_or_type = p0
+                    kwargs.setdefault("footprint", p1)
+                    comp = cls._create_component_from_spec(name, val_or_type, kwargs)
             elif pos_args:
-                val_or_type = pos_args[-1] if len(pos_args) == 1 else pos_args[-1]
+                val_or_type = pos_args[-1]
                 comp = cls._create_component_from_spec(name, val_or_type, kwargs)
                 if len(pos_args) > 1:
                     comp.nodes = pos_args[:-1]

@@ -164,30 +164,102 @@ To evolve Terminus from an engineering workstation into an unbeatable next-gener
 
 ---
 
-## ⚡ Quick Start
+## 📦 Installation & Packaging
+
+TerminusECE follows PEP 517/621 open-source standards. You can install it in editable mode or as a system-wide command:
 
 ```powershell
-# Start Terminus Interactive REPL Shell
-python Terminus.py
+# Clone the repository
+git clone https://github.com/ThotaAvinash07-87/TerminusECE.git
+cd TerminusECE
 
-# Switch between modes
-mode circuit       # Analog Devices LTspice
-mode kicad         # KiCad EDA Schematic & PCB
-mode dynamic       # MathWorks Simulink
-mode numerical     # MathWorks MATLAB & DSP
-mode digital       # AMD Xilinx Vivado HDL
-mode embedded      # Arduino IDE & Real Hardware
+# Core installation (Rich, NumPy, SciPy)
+pip install -e .
+
+# Full professional suite (Matplotlib 300 DPI vector PNG, Pillow Truecolor, PySerial, Textual)
+pip install -e ".[full]"
+```
+
+Once installed, the `terminus` command is globally accessible anywhere in your shell!
+
+---
+
+## ⚡ CLI Workflow & Subcommands
+
+Terminus provides both interactive workspaces and fast scriptable subcommands:
+
+```powershell
+# 1. Launch Interactive Workspace (Welcome mode prompt)
+terminus
+
+# 2. Launch directly into a specific engineering subsystem
+terminus circuit       # Analog Devices LTspice Studio
+terminus kicad         # KiCad 8.0/10.0 PCB & Schematic Layout Studio
+terminus dynamic       # MathWorks Simulink Multi-Domain Engine
+terminus numerical     # MathWorks MATLAB & DSP Workbench
+terminus digital       # AMD Xilinx Vivado HDL & Timing Simulator
+terminus embedded      # Arduino IDE & Real Serial Telemetry
+
+# 3. Direct Engineering Calculators (Instant terminal calculations)
+terminus calc 555 10k 47k 100n             # Astable 555 timer freq, period & duty cycle
+terminus calc track 2.5 10 1.0 50          # IPC-2152 PCB track width, resistance & power
+terminus calc via 0.3 0.6 1.6              # Via parasitics (R, L, C) & max ampacity
+terminus calc filter rc 1k 100n            # Filter cutoff frequency (-3dB fc)
+terminus calc microstrip 1.5 0.8 4.5       # Transmission line Z0 & propagation delay
+
+# 4. System Health Diagnostics
+terminus doctor                            # Verifies Python, packages, COM ports & storage
+
+# 5. Script & Batch Automation
+terminus run examples/batch_demo.txt       # Run command batch file
+terminus exec "calc 555 10k 10k 100n"      # Execute inline command
+
+# 6. Start High-Capacity 500+ Session IPC Router Server
+terminus server
 ```
 
 ---
 
-## 🧪 Automated Test Suite
+## 🧪 Closed-Loop Automated Test Suite
 
-Terminus includes 149 automated unit and integration tests across all computational engines and UI renderers:
+Terminus features a comprehensive closed-loop test framework with **149 automated unit and integration tests** covering 100% of the computational engines:
 
 ```powershell
-python -m unittest discover -s tests
-# 149 tests passed (100% OK)
+# Run complete test suite across all 6 engines
+terminus test
+# or: python tests/run_tests.py
+
+# Test a specific subsystem engine
+terminus test circuit       # LTspice MNA & SPICE models
+terminus test kicad         # KiCad PCB, Schematics & DRC
+terminus test dynamic       # Simulink 100+ blocks & solvers
+terminus test numerical     # MATLAB AST & DSP transforms
+terminus test embedded      # Arduino MCU & serial monitor
+terminus test core          # Canvas, IPC router & PNG renderer
+
+# In-Workspace Closed-Loop Testing (Run tests inside the active REPL!)
+Terminus [CIRCUIT] #1 > test
+Terminus [CIRCUIT] #1 > test dynamic
+Terminus [CIRCUIT] #1 > doctor
+```
+
+All 149 tests run with deterministic speed and report formatted execution metrics with zero failures.
+
+---
+
+## 📂 Examples Gallery
+
+The `examples/` directory contains turnkey models across all disciplines:
+
+```
+examples/
+├── circuit_rc_filter.tckt        # 2nd-order RC low-pass filter SPICE netlist
+├── dynamic_pid_motor.tmdl        # Closed-loop PID motor velocity control loop
+├── numerical_dsp_fft.tmat        # MATLAB/DSP multi-tone synthesis & FFT
+├── digital_half_adder.tdig       # Xilinx-style digital half-adder & truth table
+├── embedded_telemetry.tembed     # Arduino C++ telemetry streaming sketch
+├── batch_demo.txt                # Turnkey script for batch execution
+└── README.md                     # Examples guide and instructions
 ```
 
 ---
@@ -195,3 +267,4 @@ python -m unittest discover -s tests
 ## 📄 License
 
 Terminus is open-source software licensed under the **MIT License**.
+

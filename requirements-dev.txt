@@ -1,0 +1,7 @@
+-r requirements.txt
+pytest>=7.0.0
+coverage>=7.0.0
+flake8>=6.0.0
+wheel>=0.40.0
+build>=0.10.0
+twine>=4.0.0

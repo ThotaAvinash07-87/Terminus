@@ -1,0 +1,6 @@
+# TerminusECE Batch Execution Demo
+# Demonstrates direct execution of engineering calculators and diagnostics
+calc 555 10k 47k 100n
+calc track 2.5 10 1.0 50
+calc filter rc 1k 100n
+doctor

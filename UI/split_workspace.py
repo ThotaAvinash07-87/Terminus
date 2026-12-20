@@ -28,10 +28,55 @@ from CORE.figure_renderer import TechnicalReportMetrics
 class SplitWorkspaceRenderer:
     """Combines 60% left canvas/editor, 40% right technical dashboard, and bottom status."""
 
+    STYLE_WORDS = r"bold|dim|italic|underline|reverse|blink|strike|black|red|green|yellow|blue|magenta|cyan|white|bright_\w+|default|on\s+[\w#]+|#[\da-fA-F]{6}"
+    RICH_TAG_RE = re.compile(rf"\[(?:/(?:(?:{STYLE_WORDS})\s*)*|/?(?:(?:{STYLE_WORDS})\s*)+/?)\]", re.IGNORECASE)
+    ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
     @classmethod
     def _strip_markup(cls, text: str) -> str:
-        """Removes rich/textual [bold], [cyan] markup tags for character width measurements."""
-        return re.sub(r'\[/?[a-zA-Z0-9_#\s,-]+\]', '', text)
+        """Removes rich/textual [bold], [cyan] markup tags and ANSI escapes for exact character width measurements."""
+        if not text:
+            return ""
+        no_ansi = cls.ANSI_RE.sub("", text)
+        return cls.RICH_TAG_RE.sub("", no_ansi)
+
+    @classmethod
+    def _box_row(cls, content: str, width: int, border_l: str = "║ ", border_r: str = " ║") -> str:
+        """Pads and constrains content so that border_l + content + border_r is exactly width characters."""
+        inner_w = width - len(border_l) - len(border_r)
+        if inner_w < 1:
+            inner_w = 1
+        clean = cls._strip_markup(content)
+        if len(clean) > inner_w:
+            clean = clean[:inner_w]
+            content = clean
+        pad = max(0, inner_w - len(cls._strip_markup(content)))
+        return f"{border_l}{content}{' ' * pad}{border_r}"
+
+    @classmethod
+    def _make_framed_border(
+        cls,
+        title: str,
+        width: int,
+        corner_l: str = "╔",
+        fill: str = "═",
+        corner_r: str = "╗",
+        tag_l: str = "═══ [ ",
+        tag_r: str = " ] "
+    ) -> str:
+        """Constructs an exact single-line border: corner_l + tag_l + title + tag_r + fill + corner_r of length width."""
+        fixed_overhead = 2 + len(tag_l) + len(tag_r)
+        avail_for_title = max(0, width - fixed_overhead - 2)
+        clean_title = cls._strip_markup(title)[:avail_for_title] if title else ""
+        if clean_title:
+            prefix = f"{corner_l}{tag_l}{clean_title}{tag_r}"
+        else:
+            prefix = corner_l
+        fill_count = max(0, width - len(prefix) - 1)
+        res = f"{prefix}{fill * fill_count}{corner_r}"
+        if len(res) > width:
+            res = res[:width - 1] + corner_r
+        return res
 
     @classmethod
     def render_workspace_screen(
@@ -48,19 +93,13 @@ class SplitWorkspaceRenderer:
         total_height: Optional[int] = None
     ) -> str:
         """Renders the full framed split-screen view formatted for terminal consoles."""
-        # Detect terminal size safely and stretch to full width
         raw_size = shutil.get_terminal_size(fallback=(105, 30))
         raw_cols = total_width or raw_size.columns
         raw_rows = total_height or raw_size.lines
 
-        term_cols = max(80, raw_cols - 1)
-        term_rows = max(18, raw_rows - 3)
-
-        # Total line inner width = term_cols - 2 (outer ║ ... ║)
-        # Format: "║ " (2) + left_w + " │ " (3) + right_w + " ║" (2) = left_w + right_w + 7 = term_cols
-        available = term_cols - 7
-        left_w = int(available * 0.58)
-        right_w = available - left_w
+        # Leave 2 chars margin on Windows console to prevent auto-wrapping
+        term_cols = total_width if total_width else max(42, min(raw_cols - 2, 180))
+        term_rows = total_height if total_height else max(8, raw_rows - 3)
 
         # 1. Mode Titles
         mode_titles = {
@@ -78,12 +117,12 @@ class SplitWorkspaceRenderer:
             "ARDUINO_IDE": "Arduino IDE Firmware Studio & Real Serial Telemetry",
         }
         title_str = mode_titles.get(mode.upper(), f"Terminus {mode} Workspace")
-        sid_badge = f" [Session #{session_id}]" if session_id else ""
+        sid_badge = f" [Session #{session_id}]" if (session_id is not None and session_id > 0) else ""
         proj_badge = f" [{project_name}]" if project_name else ""
 
-        header_prefix = f"╔═══ [ {title_str}{proj_badge}{sid_badge} ] "
-        header_text = header_prefix + ("═" * max(0, term_cols - len(header_prefix) - 1)) + "╗"
-        lines = [f"[bold cyan]{header_text[:term_cols]}[/bold cyan]"]
+        full_title = f"{title_str}{proj_badge}{sid_badge}"
+        header_text = cls._make_framed_border(full_title, term_cols, corner_l="╔", fill="═", corner_r="╗")
+        lines = [f"[bold cyan]{header_text}[/bold cyan]"]
 
         # 2. Left and Right column lines
         left_lines = [l for l in left_content.splitlines()]
@@ -91,42 +130,46 @@ class SplitWorkspaceRenderer:
         if right_graph_content:
             right_lines.extend(right_graph_content.splitlines())
         if right_metrics_card:
-            if right_lines:
-                right_lines.append("─" * right_w)
             right_lines.extend(right_metrics_card.splitlines())
 
-        # Match row count dynamically to available terminal height (giving maximum space to canvas)
-        canvas_h = max(16, term_rows - 4)
-        max_rows = max(len(left_lines), len(right_lines), canvas_h)
-        while len(left_lines) < max_rows:
-            left_lines.append("")
-        while len(right_lines) < max_rows:
-            right_lines.append("")
+        if term_cols < 70:
+            # Responsive Single-Column Stacked Layout for small split screens
+            inner_w = term_cols - 4
+            max_top = max(4, (term_rows - 6) // 2)
+            for l_raw in left_lines[:max_top]:
+                lines.append(cls._box_row(l_raw, term_cols))
+            mid_div = cls._make_framed_border("Live Data / Scope", term_cols, corner_l="╟", fill="─", corner_r="╢", tag_l="── [ ", tag_r=" ] ")
+            lines.append(f"[dim cyan]{mid_div}[/dim cyan]")
+            max_bot = max(3, term_rows - 6 - max_top)
+            for r_raw in right_lines[:max_bot]:
+                lines.append(cls._box_row(r_raw, term_cols))
+        else:
+            # 60/40 Split Screen Layout for medium and wide windows
+            available = term_cols - 7
+            left_w = int(available * 0.58)
+            right_w = available - left_w
+            canvas_h = max(6, term_rows - 4)
+            max_rows = min(max(len(left_lines), len(right_lines), canvas_h), term_rows - 4)
+            while len(left_lines) < max_rows:
+                left_lines.append("")
+            while len(right_lines) < max_rows:
+                right_lines.append("")
 
-        for i in range(max_rows):
-            l_raw = left_lines[i]
-            r_raw = right_lines[i]
-
-            l_clean = cls._strip_markup(l_raw)[:left_w]
-            r_clean = cls._strip_markup(r_raw)[:right_w]
-
-            l_padded = l_clean.ljust(left_w)
-            r_padded = r_clean.ljust(right_w)
-
-            lines.append(f"║ {l_padded} [bold cyan]│[/bold cyan] {r_padded} ║")
+            for i in range(max_rows):
+                l_clean = cls._strip_markup(left_lines[i])[:left_w].ljust(left_w)
+                r_clean = cls._strip_markup(right_lines[i])[:right_w].ljust(right_w)
+                lines.append(f"║ {l_clean} [bold cyan]│[/bold cyan] {r_clean} ║")
 
         # 3. Streamlined 1-Line Terminal Log Separator
         last_log = history_logs[-1] if history_logs else "> Ready for engineering commands. Type 'help' for manual."
-        last_log_clean = cls._strip_markup(last_log)[:max(10, term_cols - 22)]
-        mid_prefix = f"╠═══ [ Terminal Log: {last_log_clean} ] "
-        mid_sep = mid_prefix + ("═" * max(0, term_cols - len(mid_prefix) - 1)) + "╣"
-        lines.append(f"[bold cyan]{mid_sep[:term_cols]}[/bold cyan]")
+        clean_log = cls._strip_markup(last_log)
+        mid_sep = cls._make_framed_border(f"Terminal Log: {clean_log}", term_cols, corner_l="╠", fill="═", corner_r="╣")
+        lines.append(f"[bold cyan]{mid_sep}[/bold cyan]")
 
         # 4. Streamlined Footer & Status Bar
-        status_bar = f" Status: {status_message}" if status_message else f" Ready. Operating Mode: {mode.upper()}"
-        footer_prefix = f"╚═══ [{status_bar} ] "
-        footer_text = footer_prefix + ("═" * max(0, term_cols - len(footer_prefix) - 1)) + "╝"
-        lines.append(f"[bold cyan]{footer_text[:term_cols]}[/bold cyan]")
+        status_bar = f"Status: {status_message}" if status_message else f"Ready. Mode: {mode.upper()}"
+        footer_text = cls._make_framed_border(status_bar, term_cols, corner_l="╚", fill="═", corner_r="╝")
+        lines.append(f"[bold cyan]{footer_text}[/bold cyan]")
 
         return "\n".join(lines)
 
@@ -234,12 +277,17 @@ class SplitWorkspaceRenderer:
 
         # Terminal sizing
         raw_size = shutil.get_terminal_size(fallback=(105, 30))
-        term_cols = max(80, raw_size.columns - 1)
-        term_rows = max(18, raw_size.lines - 3)
-        available = term_cols - 7
-        left_w = int(available * 0.58)
-        right_w = available - left_w
-        canvas_h = max(16, term_rows - 4)
+        term_cols = max(42, min(raw_size.columns - 2, 180))
+        term_rows = max(8, raw_size.lines - 3)
+        if term_cols < 70:
+            left_w = term_cols - 4
+            right_w = term_cols - 4
+            canvas_h = max(5, (term_rows - 6) // 2)
+        else:
+            available = term_cols - 7
+            left_w = int(available * 0.58)
+            right_w = available - left_w
+            canvas_h = max(6, term_rows - 4)
 
         left_content = ""
         right_graph_content = ""
@@ -261,7 +309,7 @@ class SplitWorkspaceRenderer:
                 # 1. Sources on left, passives in middle, shunts towards ground
                 c_items = list(bridge.circuit_netlist.components.items())
                 for idx, (cname, comp) in enumerate(c_items):
-                    val = getattr(comp, "value", getattr(comp, "dc", ""))
+                    val = getattr(comp, "value", getattr(comp, "dc", getattr(comp, "model_name", getattr(comp, "expression", ""))))
                     val_s = format_compact_val(val)
                     c_type = type(comp).__name__[:1]
                     label = f"{c_type} {cname}:{val_s}" if val_s else f"{cname}"
@@ -286,7 +334,7 @@ class SplitWorkspaceRenderer:
             else:
                 # Update labels with latest values and probe overlays
                 for cname, comp in bridge.circuit_netlist.components.items():
-                    val = getattr(comp, "value", getattr(comp, "dc", ""))
+                    val = getattr(comp, "value", getattr(comp, "dc", getattr(comp, "model_name", getattr(comp, "expression", ""))))
                     val_s = format_compact_val(val)
                     c_type = type(comp).__name__[:1]
                     label = f"{c_type} {cname}:{val_s}" if val_s else f"{cname}"
@@ -324,9 +372,19 @@ class SplitWorkspaceRenderer:
                     m = TechnicalReportMetrics.compute_from_waveform(out_wf.x, out_wf.y, mode="LTspice", project=proj_name)
                     right_metrics_card = f"── Technical Metrics ──\n{m.to_summary_line()}"
             else:
-                comp_list = [f" • {k}: {format_compact_val(getattr(c, 'value', ''))} nodes {getattr(c, 'nodes', [])}" for k, c in list(bridge.circuit_netlist.components.items())[:8]]
-                right_graph_content = "── LTspice DRC & Netlist ──\n" + ("\n".join(comp_list) if comp_list else " Netlist empty. Run 'add R1 10k in out'")
-                right_metrics_card = f"── Circuit Status ──\n Components: {len(bridge.circuit_netlist.components)} | Ground: {'0' if '0' in bridge.circuit_netlist.node_aliases else 'Missing'}"
+                comp_lines = []
+                gnd_count = 0
+                for k, c in list(bridge.circuit_netlist.components.items())[:8]:
+                    c_val = getattr(c, "value", getattr(c, "dc", getattr(c, "model_name", getattr(c, "expression", ""))))
+                    val_str = format_compact_val(c_val)
+                    val_unit = f" ({val_str})" if val_str else ""
+                    nodes = getattr(c, "nodes", [])
+                    if "0" in nodes or "gnd" in [str(n).lower() for n in nodes]:
+                        gnd_count += 1
+                    comp_lines.append(f" • {k}{val_unit}: nodes {nodes}")
+                right_graph_content = "── LTspice DRC & Netlist ──\n" + ("\n".join(comp_lines) if comp_lines else " Netlist empty. Run 'add R1 10k in out'")
+                gnd_status = f"Connected ({gnd_count} paths)" if gnd_count > 0 else "Missing (Node 0)"
+                right_metrics_card = f"── Circuit Status ──\n Components: {len(bridge.circuit_netlist.components)} | Ground: {gnd_status}"
 
         elif mode in ("KICAD", "PCB"):
             proj_name = bridge.kicad_proj.name or "KiCadProject"

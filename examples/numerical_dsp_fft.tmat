@@ -1,0 +1,10 @@
+% TerminusECE MATLAB / DSP Signal Processing Script
+% Multi-tone frequency synthesis and spectral waveform analysis
+
+Fs = 1000;
+t = 0:1/Fs:0.1;
+f1 = 50;
+f2 = 150;
+sig = 2.0 * sin(2*pi*f1*t) + 0.8 * sin(2*pi*f2*t);
+
+plot(t, sig);

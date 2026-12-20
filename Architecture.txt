@@ -76,4 +76,4 @@ terminus/
 │   └── widgets.py                      # Terminal plots, ASCII scopes, telemetry graphs, and block diagram inspectors
 │
 ├── Terminus.py                         # Master CLI REPL shell, script executor, and networking launcher
-└── tests/                              # Comprehensive unit & integration test suite (148 automated tests passing)
+└── tests/                              # Comprehensive unit & integration test suite (149 automated tests passing)

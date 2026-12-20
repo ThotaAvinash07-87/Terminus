@@ -1,0 +1,19 @@
+// TerminusECE Embedded C/C++ Firmware Telemetry Example
+// Compatible with Arduino Uno, Nano, ESP32, STM32, and RP2040
+
+void setup() {
+    Serial.begin(115200);
+    pinMode(13, OUTPUT);
+}
+
+void loop() {
+    static float t = 0.0;
+    float v = sin(t) * 2.5 + 2.5;
+    Serial.print("V_sens:");
+    Serial.println(v);
+    t += 0.05;
+    digitalWrite(13, HIGH);
+    delay(20);
+    digitalWrite(13, LOW);
+    delay(80);
+}

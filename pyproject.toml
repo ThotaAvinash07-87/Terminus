@@ -1,0 +1,105 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "terminus-ece"
+version = "1.0.0"
+description = "The Unified, Keyboard-Driven Terminal Workspace for Electrical and Computer Engineering"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.8"
+authors = [
+    { name = "TerminusECE Team", email = "community@terminus-ece.org" }
+]
+maintainers = [
+    { name = "TerminusECE Core Team" }
+]
+keywords = [
+    "ece",
+    "circuit",
+    "spice",
+    "ltspice",
+    "kicad",
+    "eda",
+    "pcb",
+    "simulink",
+    "matlab",
+    "dsp",
+    "verilog",
+    "fpga",
+    "xilinx",
+    "arduino",
+    "mcu",
+    "embedded",
+    "cli",
+    "tui",
+    "terminal"
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Manufacturing",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
+    "Topic :: Scientific/Engineering :: Mathematics",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Topic :: Software Development :: Embedded Systems",
+]
+
+dependencies = [
+    "rich>=13.0.0",
+    "numpy>=1.20.0",
+    "scipy>=1.7.0",
+]
+
+[project.optional-dependencies]
+full = [
+    "matplotlib>=3.5.0",
+    "Pillow>=9.0.0",
+    "pyserial>=3.5",
+    "textual>=0.40.0",
+]
+dev = [
+    "pytest>=7.0.0",
+    "coverage>=7.0.0",
+]
+
+[project.scripts]
+terminus = "Terminus:main"
+terminus-ece = "Terminus:main"
+
+[project.urls]
+Homepage = "https://github.com/ThotaAvinash07-87/TerminusECE"
+Documentation = "https://github.com/ThotaAvinash07-87/TerminusECE#readme"
+Repository = "https://github.com/ThotaAvinash07-87/TerminusECE"
+Issues = "https://github.com/ThotaAvinash07-87/TerminusECE/issues"
+
+[tool.setuptools]
+packages = [
+    "CORE",
+    "Engines",
+    "Engines.Circuit",
+    "Engines.Digital_Logic",
+    "Engines.Dynamic_System",
+    "Engines.Embedded",
+    "Engines.KiCad",
+    "Engines.Numerical",
+    "UI",
+    "tests"
+]
+py-modules = ["Terminus", "main"]
+
+[tool.setuptools.package-data]
+"*" = ["*.txt", "*.md", "*.tckt", "*.tmat", "*.tmdl", "*.tkcad"]
